@@ -64,7 +64,6 @@ class ZoomMonitor extends Monitor {
 
     start() {
         if(hs.permissions.checkAccessibility()) {
-
             this.logger.debug(`start()${this.#running ? " - skipping" : " - starting"}`);
             if (!this.#running) {
                 this.#running = true;
@@ -75,7 +74,7 @@ class ZoomMonitor extends Monitor {
         }
         else {
             this.logger.error("Accessibility permissions is required. Requesting it. Approve and try starting again.");
-            hs.permissions.requestAccessibility()
+            hs.permissions.requestAccessibility();
         }
         return this;
     }
