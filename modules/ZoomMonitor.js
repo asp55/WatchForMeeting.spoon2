@@ -1,14 +1,12 @@
 // WatchForMeeting/modules/ZoomMonitor.js
 // Monitors the Zoom desktop app.
-//
-// Hammerspoon 2 has no hs.window.filter, so instead of reacting to Zoom window
-// events we poll Zoom's "Meeting" menu. While in a meeting Zoom shows either
-// "Mute audio" or "Unmute audio" in that menu; neither exists outside a meeting.
 
 const Monitor = require("./Monitor.js");
 
-const POLL_SECONDS = 0.5;
 const ZOOM_APP_NAME = "Zoom";
+
+// Mute/video/share changes fire no window events, so poll while in a meeting.
+const POLL_SECONDS = 0.5;
 
 function hasMenuItem(app, name) {
     return !!app.findMenuItemByPath(["Meeting", name]);
@@ -17,6 +15,7 @@ function hasMenuItem(app, name) {
 class ZoomMonitor extends Monitor {
     #zoom = null;
     #running = false;
+    #windowFilter = hs.windowfilter.create([ZOOM_APP_NAME]);
     #pollTimer = null;
 
     constructor() {
@@ -31,20 +30,17 @@ class ZoomMonitor extends Monitor {
     #readState() {
         this.#zoom = hs.application.matchingName(ZOOM_APP_NAME) || null;
         const zoom = this.#zoom;
-        if (!zoom) return null;
-
-        const hasMute = hasMenuItem(zoom, "Mute audio");
-        const hasUnmute = hasMenuItem(zoom, "Unmute audio");
-        if (!hasMute && !hasUnmute) return null; // not in a meeting
+        if (!zoom || !zoom.findMenuItemByPath(["Meeting"])) return null;
 
         return {
-            micOpen: !hasUnmute,
+            micOpen: !hasMenuItem(zoom, "Unmute audio"),
             videoOn: !hasMenuItem(zoom, "Start video"),
             sharing: !hasMenuItem(zoom, "Start share"),
         };
     }
 
-    #check() {
+    // Stable bound reference so the same function is used for on() and off().
+    #check = ()=>{
         let next;
         try {
             next = this.#readState();
@@ -53,14 +49,32 @@ class ZoomMonitor extends Monitor {
             return;
         }
         this.setMeetingState(next);
+        this.#syncPoll(next !== null);
+    }
+
+    // Poll only while in a meeting; window events detect meeting start/end.
+    #syncPoll(inMeeting) {
+        if (inMeeting && !this.#pollTimer) {
+            this.#pollTimer = hs.timer.doEvery(POLL_SECONDS, this.#check);
+        } else if (!inMeeting && this.#pollTimer) {
+            this.#pollTimer.stop();
+            this.#pollTimer = null;
+        }
     }
 
     start() {
-        this.logger.debug(`start()${this.#running ? " - skipping" : " - starting"}`);
-        if (!this.#running) {
-            this.#running = true;
-            this.#pollTimer = hs.timer.doEvery(POLL_SECONDS, () => this.#check());
-            this.#check();
+        if(hs.permissions.checkAccessibility()) {
+            this.logger.debug(`start()${this.#running ? " - skipping" : " - starting"}`);
+            if (!this.#running) {
+                this.#running = true;
+                this.#windowFilter.on("windowCreated", this.#check);
+                this.#windowFilter.on("windowDestroyed", this.#check);
+                this.#check();
+            }
+        }
+        else {
+            this.logger.error("Accessibility permissions is required. Requesting it. Approve and try starting again.");
+            hs.permissions.requestAccessibility();
         }
         return this;
     }
@@ -68,11 +82,10 @@ class ZoomMonitor extends Monitor {
     stop() {
         this.logger.debug("stop()");
         this.#running = false;
-        if (this.#pollTimer) {
-            this.#pollTimer.stop();
-            this.#pollTimer = null;
-        }
+        this.#windowFilter.off("windowCreated", this.#check);
+        this.#windowFilter.off("windowDestroyed", this.#check);
         this.#zoom = null;
+        this.#syncPoll(false);
         this.clearState();
         return this;
     }
