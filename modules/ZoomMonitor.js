@@ -16,6 +16,8 @@ class ZoomMonitor extends Monitor {
     #zoom = null;
     #running = false;
     #windowFilter = hs.windowfilter.create([ZOOM_APP_NAME]);
+    // Stable bound reference so the same function is used for on() and off().
+    #onWindowEvent = () => this.#check();
 
     constructor() {
         super({ name: "ZoomMonitor", appName: "zoom" });
@@ -59,8 +61,8 @@ class ZoomMonitor extends Monitor {
             this.logger.debug(`start()${this.#running ? " - skipping" : " - starting"}`);
             if (!this.#running) {
                 this.#running = true;
-                this.#windowFilter.on("windowCreated", this.#check);
-                this.#windowFilter.on("windowDestroyed", this.#check);
+                this.#windowFilter.on("windowCreated", this.#onWindowEvent);
+                this.#windowFilter.on("windowDestroyed", this.#onWindowEvent);
                 this.#check();
             }
         }
@@ -74,8 +76,8 @@ class ZoomMonitor extends Monitor {
     stop() {
         this.logger.debug("stop()");
         this.#running = false;
-        this.#windowFilter.off("windowCreated", this.#check);
-        this.#windowFilter.off("windowDestroyed", this.#check);
+        this.#windowFilter.off("windowCreated", this.#onWindowEvent);
+        this.#windowFilter.off("windowDestroyed", this.#onWindowEvent);
         this.#zoom = null;
         this.clearState();
         return this;
