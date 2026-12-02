@@ -1,13 +1,11 @@
 // WatchForMeeting/modules/ZoomMonitor.js
 // Monitors the Zoom desktop app.
 //
-// Hammerspoon 2 has no hs.window.filter, so instead of reacting to Zoom window
-// events we poll Zoom's "Meeting" menu. While in a meeting Zoom shows either
+// While in a meeting Zoom shows either
 // "Mute audio" or "Unmute audio" in that menu; neither exists outside a meeting.
 
 const Monitor = require("./Monitor.js");
 
-const POLL_SECONDS = 0.5;
 const ZOOM_APP_NAME = "Zoom";
 
 function hasMenuItem(app, name) {
@@ -17,7 +15,7 @@ function hasMenuItem(app, name) {
 class ZoomMonitor extends Monitor {
     #zoom = null;
     #running = false;
-    #pollTimer = null;
+    #windowFilter = hs.windowfilter.create([ZOOM_APP_NAME]);
 
     constructor() {
         super({ name: "ZoomMonitor", appName: "zoom" });
@@ -56,11 +54,19 @@ class ZoomMonitor extends Monitor {
     }
 
     start() {
-        this.logger.debug(`start()${this.#running ? " - skipping" : " - starting"}`);
-        if (!this.#running) {
-            this.#running = true;
-            this.#pollTimer = hs.timer.doEvery(POLL_SECONDS, () => this.#check());
-            this.#check();
+        if(hs.permissions.checkAccessibility()) {
+
+            this.logger.debug(`start()${this.#running ? " - skipping" : " - starting"}`);
+            if (!this.#running) {
+                this.#running = true;
+                this.#windowFilter.on("windowCreated", this.#check);
+                this.#windowFilter.on("windowDestroyed", this.#check);
+                this.#check();
+            }
+        }
+        else {
+            this.logger.error("Accessibility permissions is required. Requesting it. Approve and try starting again.");
+            hs.permissions.requestAccessibility()
         }
         return this;
     }
@@ -68,10 +74,8 @@ class ZoomMonitor extends Monitor {
     stop() {
         this.logger.debug("stop()");
         this.#running = false;
-        if (this.#pollTimer) {
-            this.#pollTimer.stop();
-            this.#pollTimer = null;
-        }
+        this.#windowFilter.off("windowCreated", this.#check);
+        this.#windowFilter.off("windowDestroyed", this.#check);
         this.#zoom = null;
         this.clearState();
         return this;
