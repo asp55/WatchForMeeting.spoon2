@@ -1,8 +1,7 @@
 // WatchForMeeting/modules/ZoomMonitor.js
 // Monitors the Zoom desktop app.
 //
-// While in a meeting Zoom shows either
-// "Mute audio" or "Unmute audio" in that menu; neither exists outside a meeting.
+// While in a meeting Zoom has a "Meeting" menu, which doesn't exist while not in a meeting.
 
 const Monitor = require("./Monitor.js");
 
@@ -31,14 +30,10 @@ class ZoomMonitor extends Monitor {
     #readState() {
         this.#zoom = hs.application.matchingName(ZOOM_APP_NAME) || null;
         const zoom = this.#zoom;
-        if (!zoom) return null;
-
-        const hasMute = hasMenuItem(zoom, "Mute audio");
-        const hasUnmute = hasMenuItem(zoom, "Unmute audio");
-        if (!hasMute && !hasUnmute) return null; // not in a meeting
+        if (!zoom || !zoom.findMenuItemByPath["Meeting"]) return null;
 
         return {
-            micOpen: !hasUnmute,
+            micOpen: !hasMenuItem(zoom, "Unmute audio"),
             videoOn: !hasMenuItem(zoom, "Start video"),
             sharing: !hasMenuItem(zoom, "Start share"),
         };
